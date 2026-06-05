@@ -16,6 +16,15 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from fraud_detection import detect_fraud, load_transactions
+from report_export import (
+    build_summary,
+    export_alert_dossier_pdf,
+    export_csv,
+    export_excel,
+    export_html,
+    export_json,
+    export_pdf,
+)
 
 SAMPLE_CSV = Path(__file__).parent / "data" / "sample_transactions.csv"
 AUTHOR = "ODAH Koffi Ebenezer"
@@ -402,6 +411,18 @@ def _render_investigator(
         _voice_reader(summary)
         st.caption("Assistance vocale via le navigateur (Web Speech API, sans cloud).")
 
+        dossier_pdf = export_alert_dossier_pdf(
+            transactions, results, result["transaction_id"]
+        )
+        if dossier_pdf:
+            st.download_button(
+                "Telecharger ce dossier (PDF)",
+                data=dossier_pdf,
+                file_name=f"dossier_{result['transaction_id']}.pdf",
+                mime="application/pdf",
+                width="stretch",
+            )
+
 
 def _render_assistant(transactions: list[dict], results: list[dict]) -> None:
     st.markdown("### Assistant Sentinel")
@@ -500,6 +521,93 @@ def _render_journey(transactions: list[dict], results: list[dict], ctx: dict) ->
     st.markdown(f"<p class='mono' style='font-size:1.1rem;color:#38bdf8;'>{html.escape(path)}</p>", unsafe_allow_html=True)
 
 
+def _render_exports(transactions: list[dict], results: list[dict]) -> None:
+    st.markdown("### Rapports & exports")
+    st.caption(
+        "Telechargez l'analyse complete pour archivage, partage avec la banque ou impression."
+    )
+
+    summary = build_summary(transactions, results)
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Transactions", summary["transactions_analysees"])
+    c2.metric("Alertes", summary["alertes"])
+    c3.metric("Taux d'alerte", f"{summary['taux_alerte_pct']} %")
+    c4.metric("Score max", summary["score_max"])
+
+    st.markdown("**Formats disponibles**")
+    col1, col2, col3 = st.columns(3)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+
+    with col1:
+        st.download_button(
+            "Excel (.xlsx)",
+            data=export_excel(transactions, results),
+            file_name=f"sentinel_fraude_{stamp}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            width="stretch",
+            help="3 onglets : Synthese, Toutes transactions, Alertes",
+        )
+        st.download_button(
+            "CSV",
+            data=export_csv(transactions, results),
+            file_name=f"sentinel_fraude_{stamp}.csv",
+            mime="text/csv",
+            width="stretch",
+        )
+
+    with col2:
+        st.download_button(
+            "PDF",
+            data=export_pdf(transactions, results),
+            file_name=f"sentinel_fraude_{stamp}.pdf",
+            mime="application/pdf",
+            width="stretch",
+            help="Rapport synthese + tableau des transactions",
+        )
+        st.download_button(
+            "JSON",
+            data=export_json(transactions, results),
+            file_name=f"sentinel_fraude_{stamp}.json",
+            mime="application/json",
+            width="stretch",
+            help="Format machine pour integration API",
+        )
+
+    with col3:
+        st.download_button(
+            "HTML (imprimable)",
+            data=export_html(transactions, results),
+            file_name=f"sentinel_fraude_{stamp}.html",
+            mime="text/html",
+            width="stretch",
+            help="Ouvrez dans le navigateur puis Ctrl+P pour PDF",
+        )
+
+    st.info(
+        "Astuce : dans le **Mode enqueteur**, telechargez aussi un **dossier PDF** "
+        "par alerte (une transaction a la fois)."
+    )
+
+
+def _render_sidebar_exports(transactions: list[dict], results: list[dict]) -> None:
+    st.markdown("#### Exports rapides")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    st.download_button(
+        "Excel",
+        data=export_excel(transactions, results),
+        file_name=f"sentinel_fraude_{stamp}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        width="stretch",
+    )
+    st.download_button(
+        "PDF",
+        data=export_pdf(transactions, results),
+        file_name=f"sentinel_fraude_{stamp}.pdf",
+        mime="application/pdf",
+        width="stretch",
+    )
+
+
 def _data_key(transactions: list[dict]) -> tuple:
     return tuple(tx.get("transaction_id") for tx in transactions)
 
@@ -522,8 +630,14 @@ def render_interface(transactions: list[dict], results: list[dict]) -> None:
     ctx = _build_context(transactions, results)
     _render_kpis(results)
 
-    tab1, tab2, tab3, tab4 = st.tabs(
-        ["Tableau de bord", "Mode enquêteur", "Assistant Sentinel", "Parcours client"]
+    tab1, tab2, tab3, tab4, tab5 = st.tabs(
+        [
+            "Tableau de bord",
+            "Mode enquêteur",
+            "Assistant Sentinel",
+            "Parcours client",
+            "Rapports & exports",
+        ]
     )
 
     with tab1:
@@ -553,6 +667,9 @@ def render_interface(transactions: list[dict], results: list[dict]) -> None:
 
     with tab4:
         _render_journey(transactions, results, ctx)
+
+    with tab5:
+        _render_exports(transactions, results)
 
 
 def main() -> None:
@@ -590,6 +707,12 @@ def main() -> None:
             "3. **Voix** — lecture des alertes (navigateur)"
         )
         st.caption(f"Réalisé par {AUTHOR}")
+
+        if st.session_state.get("results"):
+            st.divider()
+            _render_sidebar_exports(
+                st.session_state.transactions, st.session_state.results
+            )
 
     if not transactions:
         st.info("Chargez un fichier CSV dans la barre latérale.")
